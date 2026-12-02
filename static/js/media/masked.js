@@ -27,14 +27,28 @@ export function handleMaskedStream(payload) {
   if (!payload) return;
   const { targetUuid, maskedImageBase64 } = payload;
   if (!targetUuid || typeof maskedImageBase64 !== "string") return;
-  const normalized = normalizeImageDataUrl(maskedImageBase64);
-  if (!normalized) return;
+  if (!maskedImageBase64.startsWith("data:image/")) return;
+
+  // 내 카메라가 꺼져 있으면 기준/더미 프레임을 렌더링하지 않음
+  if (targetUuid === state.myUuid && !state.webcamReady) {
+    clearMaskedTile(targetUuid);
+    return;
+  }
 
   const tile = getTile(targetUuid);
   if (tile) {
-    tile.img.src = normalized;
+    tile.img.src = maskedImageBase64;
     tile.wrap.classList.add("has-frame");
+    applyTopicFrame(tile); // 실제 프레임이 들어온 시점에 기준 프레임 표시
   }
+}
+
+export function clearMaskedTile(uuid) {
+  const tile = tiles.get(uuid);
+  if (!tile) return;
+  tile.img.removeAttribute("src");
+  tile.wrap.classList.remove("has-frame");
+  applyTopicFrame(tile); // 프레임이 지워지면 기준 프레임도 함께 제거
 }
 
 // 유저 목록 기준으로 타일 생성/삭제 + 닉네임·접속 상태 라벨·제시어 프레임 갱신
@@ -76,7 +90,10 @@ export function resetMaskedTiles() {
 
 function applyTopicFrame(tile) {
   if (!tile || !tile.topicOverlay) return;
-  if (state.topicFrameImageBase64) {
+  const hasFrame = tile.wrap.classList.contains("has-frame");
+
+  // 실제 마스킹 영상(has-frame)이 있을 때만 기준 프레임 표시
+  if (state.topicFrameImageBase64 && hasFrame) {
     if (tile.topicOverlay.src !== state.topicFrameImageBase64) {
       tile.topicOverlay.src = state.topicFrameImageBase64;
     }
