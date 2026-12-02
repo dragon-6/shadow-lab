@@ -224,3 +224,6 @@ test_images/
 out/
 template_photos/
 template_photos/
+test_images_320/
+test_images_old/
+debug_frames/
