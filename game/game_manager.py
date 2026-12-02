@@ -31,14 +31,14 @@ class GameManager:
         NOT_PERMISSION = "권한이 부족합니다. 방장이 맞는지 확인해주세요."
         DENIED = "비정상적인 접근입니다. 새로고침을 권장합니다."
 
-    MIN_PLAYERS = 2
+    MIN_PLAYERS = 1
     MAX_PLAYERS = 4
 
     MIN_ROUND = 1
-    MAX_ROUND = 5
+    MAX_ROUND = 10
 
-    MIN_PLAY_TIME = 5
-    MAX_PLAY_TIME = 60
+    MIN_PLAY_TIME = 1
+    MAX_PLAY_TIME = 300
 
     LOBBY_TIMEOUT_SECONDS = 10
 
