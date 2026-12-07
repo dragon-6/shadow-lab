@@ -8,8 +8,8 @@ from cv_module.scoring import score_masks
 from cv_module.topics import BASE_DIR, load_template
 
 MODEL_PATH = os.path.join(BASE_DIR, "models", "hand_landmarker.task")
-FULL_IOU = 0.6
-
+LOW_IOU = 0.3
+FULL_IOU = {1: 0.65, 2: 0.65, 3: 0.65, 4: 0.5, 5: 0.65}
 lock = threading.Lock()
 pre = None
 
@@ -35,8 +35,9 @@ def decode_image(base64_str):
     return cv2.imdecode(arr, cv2.IMREAD_COLOR)
 
 
-def to_points(iou):
-    value = 5 * iou / FULL_IOU
+def to_points(iou, topic_id):
+    full = FULL_IOU.get(topic_id, 0.65)
+    value = 5 * (iou - LOW_IOU) / (full - LOW_IOU)
     value = max(0.0, min(5.0, value))
     return round(value, 1)
 
@@ -71,7 +72,7 @@ def score_frame(base64_str, topic_id):
         return result
     iou = info["score"] / 100
     result["iou"] = round(iou, 3)
-    result["score"] = to_points(iou)
+    result["score"] = to_points(iou, topic_id)
     result["coverage"] = info["coverage"]
     result["outside_ratio"] = info["outside_ratio"]
     result["mask"] = mask

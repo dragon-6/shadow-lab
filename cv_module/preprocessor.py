@@ -52,7 +52,7 @@ class Preprocessor:
     def hand_zone(self, points, shape):
         h, w = shape[:2]
         yy, xx = np.mgrid[0:h, 0:w]
-        zone = np.zeros((h, w), bool)
+        zone = np.zeros((h, w), np.uint8)
         for i in range(len(points) // 21):
             hand = points[i * 21:(i + 1) * 21]
             wx, wy = hand[0]
@@ -60,14 +60,18 @@ class Preprocessor:
             length = float(np.hypot(mx - wx, my - wy))
             if length < 1:
                 continue
+            hull = cv2.convexHull(np.array(hand, np.int32))
+            part = np.zeros((h, w), np.uint8)
+            cv2.fillConvexPoly(part, hull, 255)
+            size = int(0.45 * length) * 2 + 1
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+            part = cv2.dilate(part, kernel)
             dx = (wx - mx) / length
             dy = (wy - my) / length
-            rel_x = xx - wx
-            rel_y = yy - wy
-            proj = rel_x * dx + rel_y * dy
-            dist = np.hypot(rel_x, rel_y)
-            zone |= (proj <= 0.35 * length) & (dist <= 3.4 * length)
-        return (zone * 255).astype(np.uint8)
+            proj = (xx - wx) * dx + (yy - wy) * dy
+            part[proj > 0.1 * length] = 0
+            zone = cv2.bitwise_or(zone, part)
+        return zone
 
     def keep_hand(self, mask, points):
         count, labels = cv2.connectedComponents(mask)
