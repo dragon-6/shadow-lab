@@ -51,10 +51,11 @@ class CVModule:
 
     @classmethod
     def calculate_score(cls, base64_str: str, topic_id: int) -> float:
-        """주제와 마스킹 이미지를 비교하여 0.0 ~ 5.0 점수 산출"""
-        # 실제 개발 시 cv2.HuMoments() 기반 비교 로직으로 replacement
-        score = round(random.uniform(1.0, 5.0), 1)
-        return score
+        from cv_module.engine import score_frame
+        result = score_frame(base64_str, topic_id)
+        if result["score"] is None:
+            return 0.0
+        return result["score"]
     
     @classmethod
     def get_topics(cls) -> dict:
