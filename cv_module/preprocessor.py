@@ -18,6 +18,7 @@ class Preprocessor:
             min_hand_presence_confidence=0.3,
         )
         self.landmarker = HandLandmarker.create_from_options(options)
+        self.last_zone = None
 
     def find_points(self, frame):
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -48,6 +49,26 @@ class Preprocessor:
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
         return mask
 
+    def hand_zone(self, points, shape):
+        h, w = shape[:2]
+        yy, xx = np.mgrid[0:h, 0:w]
+        zone = np.zeros((h, w), bool)
+        for i in range(len(points) // 21):
+            hand = points[i * 21:(i + 1) * 21]
+            wx, wy = hand[0]
+            mx, my = hand[9]
+            length = float(np.hypot(mx - wx, my - wy))
+            if length < 1:
+                continue
+            dx = (wx - mx) / length
+            dy = (wy - my) / length
+            rel_x = xx - wx
+            rel_y = yy - wy
+            proj = rel_x * dx + rel_y * dy
+            dist = np.hypot(rel_x, rel_y)
+            zone |= (proj <= 0.35 * length) & (dist <= 3.4 * length)
+        return (zone * 255).astype(np.uint8)
+
     def keep_hand(self, mask, points):
         count, labels = cv2.connectedComponents(mask)
         votes = {}
@@ -60,6 +81,24 @@ class Preprocessor:
             return out
         best = max(votes, key=votes.get)
         out[labels == best] = 255
+        contours, _ = cv2.findContours(out, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cv2.drawContours(out, contours, -1, 255, thickness=cv2.FILLED)
+        return out
+
+    def keep_hands(self, mask, points, min_votes=3):
+        count, labels = cv2.connectedComponents(mask)
+        votes = {}
+        for x, y in points:
+            label = labels[y, x]
+            if label != 0:
+                votes[label] = votes.get(label, 0) + 1
+        out = np.zeros_like(mask)
+        for label, number in votes.items():
+            if number >= min_votes:
+                out[labels == label] = 255
+        if out.sum() == 0 and len(votes) > 0:
+            best = max(votes, key=votes.get)
+            out[labels == best] = 255
         contours, _ = cv2.findContours(out, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         cv2.drawContours(out, contours, -1, 255, thickness=cv2.FILLED)
         return out
@@ -79,6 +118,19 @@ class Preprocessor:
         x2 = min(x + w + pad, mask.shape[1])
         y2 = min(y + h + pad, mask.shape[0])
         return mask[y1:y2, x1:x2], "ok"
+
+    def make_full_mask(self, frame):
+        points = self.find_points(frame)
+        if points is None:
+            return None, "no_hand"
+        mask = self.skin_mask(frame, points)
+        zone = self.hand_zone(points, frame.shape)
+        self.last_zone = zone
+        mask = cv2.bitwise_and(mask, zone)
+        mask = self.keep_hands(mask, points)
+        if mask.sum() == 0:
+            return None, "invalid_mask"
+        return mask, "ok"
 
     def run(self, frame):
         mask, status = self.make_mask(frame)
