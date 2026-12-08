@@ -10,6 +10,10 @@ TOPIC_FILE_MAP = {
     3: "cow",
     4: "dolphin",
     5: "rabbit",
+    6: "deer",
+    7: "snail",
+    8: "swan",
+    9: "wolf",
 }
 
 TOPIC_KOREAN = {
@@ -18,6 +22,10 @@ TOPIC_KOREAN = {
     3: "소",
     4: "돌고래",
     5: "토끼",
+    6: "사슴",
+    7: "달팽이",
+    8: "백조",
+    9: "늑대",
 }
 
 cache = {}
