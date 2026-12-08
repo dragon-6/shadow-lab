@@ -1,21 +1,31 @@
+import argparse
 import base64
-from cv_module.engine import score_frame
+import json
+from pathlib import Path
+
+from cv_module import CVModule
+from cv_module.engine import close_detector
+from cv_module.topics import TOPIC_FILE_MAP
 
 
-def to_base64(path):
-    with open(path, "rb") as f:
-        return "data:image/jpeg;base64," + base64.b64encode(f.read()).decode("utf-8")
+def main():
+    parser = argparse.ArgumentParser(description="Score saved hand-pose images for a topic.")
+    parser.add_argument("topic_id", type=int, choices=TOPIC_FILE_MAP)
+    parser.add_argument("images", type=Path, nargs="+")
+    args = parser.parse_args()
+
+    for image in args.images:
+        try:
+            data = base64.b64encode(image.read_bytes()).decode("ascii")
+        except OSError as error:
+            parser.error(str(error))
+        result = CVModule.evaluate_frame(data, args.topic_id)
+        result.pop("comparisonImageBase64")
+        print(json.dumps({"image": str(image), **result}, ensure_ascii=False))
 
 
-def show(title, result):
-    print(title, {k: v for k, v in result.items() if k != "mask"})
-
-
-rabbit = to_base64("test_images_320/2_rabbit_a.jpg")
-nohand = to_base64("test_images_320/0_nohand_a.jpg")
-
-show("토끼 사진, 토끼 주제", score_frame(rabbit, 5))
-show("토끼 사진, 새 주제", score_frame(rabbit, 1))
-show("손 없는 사진", score_frame(nohand, 5))
-show("잘못된 이미지", score_frame("abc", 5))
-show("없는 주제", score_frame(rabbit, 99))
+if __name__ == "__main__":
+    try:
+        main()
+    finally:
+        close_detector()

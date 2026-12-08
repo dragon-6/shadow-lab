@@ -1,7 +1,9 @@
 import asyncio
-import uuid
-import time
+from concurrent.futures import ThreadPoolExecutor
+import math
 import random
+import time
+import uuid
 from typing import Any, Dict, List, Optional
 from enum import Enum
 
@@ -9,6 +11,9 @@ from game import Player
 from .scheduler import scheduler
 from cv_module import CVModule
 from network import ws_module
+
+score_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="hand-score")
+
 
 class GameManager:
     class GameState(Enum):
@@ -19,6 +24,7 @@ class GameManager:
         WAITING = "WAITING"
         TOPIC_SHOW = "TOPIC_SHOW"
         STREAMING = "STREAMING"
+        SCORING = "SCORING"
         RESULT = "RESULT"
         TRANSITIONING = "TRANSITIONING"
 
@@ -41,10 +47,14 @@ class GameManager:
     MAX_PLAY_TIME = 300
 
     LOBBY_TIMEOUT_SECONDS = 10
+    FINAL_FRAME_WINDOW_SECONDS = 0.5
+    SCORE_TIMEOUT_SECONDS = 5
+    MAX_FRAME_LENGTH = 512 * 1024
 
     def __init__(self):
         self.players: Dict[str, Player] = {}
         self.round_scores: Dict[str, float] = {}
+        self.round_details: Dict[str, dict] = {}
         self.accumulated_scores: Dict[str, float] = {}
 
         self.Topic = Enum("Topic", CVModule.get_topics())
@@ -54,7 +64,8 @@ class GameManager:
         self.game_state = self.GameState.IN_LOBBY
         self.round_phase = self.RoundPhase.WAITING
         self.current_round = 0
-        self.streaming_start_time = 0.0
+        self.streaming_deadline = 0.0
+        self.topic_frame_image = None
 
         ## GAME SETTING
         self.total_rounds = 5
@@ -94,6 +105,8 @@ class GameManager:
         self.players.clear()
         self.accumulated_scores.clear()
         self.round_scores.clear()
+        self.round_details.clear()
+        self.topic_frame_image = None
         self.game_state = self.GameState.IN_LOBBY
         self.round_phase = self.RoundPhase.WAITING
         self.current_round = 0
@@ -146,8 +159,7 @@ class GameManager:
 
         remaining = 0
         if self.round_phase == self.RoundPhase.STREAMING:
-            elapsed = time.time() - self.streaming_start_time
-            remaining = max(0, int(self.play_time_seconds - elapsed))
+            remaining = max(0, math.ceil(self.streaming_deadline - time.monotonic()))
 
         await ws_module.send(player.uuid, "RECONNECT_SUCCESS", {
             "myUuid": player.uuid,
@@ -159,8 +171,13 @@ class GameManager:
             "topic": self.topic.name,
             "roundPhase": self.round_phase.name,
             "remainingSeconds": remaining,
+            "targetFps": self.target_fps,
+            "width": self.width,
+            "height": self.height,
+            "topicFrameImageBase64": self.topic_frame_image,
             "users": self.get_users_list(),
             "roundScores": self.round_scores,
+            "roundDetails": self.round_details,
             "accumulatedScores": self.accumulated_scores
         })
 
@@ -264,11 +281,19 @@ class GameManager:
 
         scheduler.run_task("round_loop", self.run_next_round())
 
-    async def process_player_frame(self, player: Player, image_base64: str):
-        if self.round_phase != self.RoundPhase.STREAMING:
+    async def process_player_frame(self, player: Player, current_round: int, image_base64: str):
+        received_at = time.monotonic()
+        if (
+            self.round_phase != self.RoundPhase.STREAMING
+            or current_round != self.current_round
+            or received_at >= self.streaming_deadline
+            or not image_base64
+            or len(image_base64) > self.MAX_FRAME_LENGTH
+        ):
             return
 
         player.last_frame = image_base64
+        player.last_frame_received_at = received_at
 
         if player.is_processing:
             return
@@ -276,15 +301,17 @@ class GameManager:
         player.is_processing = True
         try:
             masked_image = await asyncio.to_thread(CVModule.process_mask, image_base64)
-            await ws_module.broadcast("BROADCAST_MASKED_STREAM", {
-                "targetUuid": player.uuid,
-                "maskedImageBase64": masked_image
-            })
+            if self.round_phase == self.RoundPhase.STREAMING and current_round == self.current_round:
+                await ws_module.broadcast("BROADCAST_MASKED_STREAM", {
+                    "currentRound": current_round,
+                    "targetUuid": player.uuid,
+                    "maskedImageBase64": masked_image
+                })
         finally:
             player.is_processing = False
 
-    async def ack_round_end(self, player: Player):
-        if self.round_phase != self.RoundPhase.RESULT:
+    async def ack_round_end(self, player: Player, current_round: int):
+        if self.round_phase != self.RoundPhase.RESULT or current_round != self.current_round:
             return
         player.round_ack = True
         await self._check_all_round_acked()
@@ -302,30 +329,39 @@ class GameManager:
             else:
                 scheduler.run_task("round_loop", self.run_next_round())
 
-    async def _evaluate_frame(self, frame: str, topic_id: int) -> float:
+    async def _evaluate_frame(self, frame: str, topic_id: int) -> dict:
         if not frame:
-            return 0.0
+            return {"status": "no_frame", "score": None}
         try:
-            return await asyncio.to_thread(CVModule.calculate_score, frame, topic_id)
+            job = asyncio.get_running_loop().run_in_executor(
+                score_executor, CVModule.evaluate_frame, frame, topic_id
+            )
+            return await asyncio.wait_for(job, self.SCORE_TIMEOUT_SECONDS)
+        except TimeoutError:
+            return {"status": "timeout", "score": None}
         except Exception as e:
             print(f"[CV Score Error] {e}")
-            return 0.0
+            return {"status": "processing_error", "score": None}
 
     async def run_next_round(self):
         self.current_round += 1
         self.round_phase = self.RoundPhase.TOPIC_SHOW
         self.topic = self._pick_next_topic()
+        self.topic_frame_image = None
+        self.round_scores = {}
+        self.round_details = {}
 
         for p in self.players.values():
             p.round_ack = False
             p.last_frame = ""
+            p.last_frame_received_at = 0.0
 
         await ws_module.broadcast("ROUND_START", {
             "currentRound": self.current_round,
             "totalRounds": self.total_rounds,
             "topic": self.topic.name
         })
-        topic_frame_image = await asyncio.to_thread(
+        self.topic_frame_image = await asyncio.to_thread(
             CVModule.get_topic_frame_image,
             self.topic.value,
             self.width,
@@ -334,38 +370,43 @@ class GameManager:
         await asyncio.sleep(3)
 
         self.round_phase = self.RoundPhase.STREAMING
-        self.streaming_start_time = time.time()
+        self.streaming_deadline = time.monotonic() + self.play_time_seconds
         await ws_module.broadcast("START_STREAMING", {
             "currentRound": self.current_round,
             "playTimeSeconds": self.play_time_seconds,
             "targetFps": self.target_fps,
             "width": self.width,
             "height": self.height,
-            "topicFrameImageBase64": topic_frame_image
+            "topicFrameImageBase64": self.topic_frame_image
         })
-        await asyncio.sleep(self.play_time_seconds)
+        await asyncio.sleep(max(0.0, self.streaming_deadline - time.monotonic()))
 
-        self.round_phase = self.RoundPhase.RESULT
+        self.round_phase = self.RoundPhase.SCORING
+        window_start = self.streaming_deadline - self.FINAL_FRAME_WINDOW_SECONDS
+        frames = {
+            uid: player.last_frame if player.last_frame_received_at >= window_start else ""
+            for uid, player in self.players.items()
+        }
         await ws_module.broadcast("FRAME_RECEIVED_WAIT", {
+            "currentRound": self.current_round,
             "message": "영상 분석 진행 중입니다."
         })
 
-        uids = list(self.players.keys())
-        tasks = [
-            self._evaluate_frame(self.players[uid].last_frame, self.topic.value)
-            for uid in uids
-        ]
-        scores = await asyncio.gather(*tasks)
+        results = await asyncio.gather(*(
+            self._evaluate_frame(frame, self.topic.value) for frame in frames.values()
+        ))
+        self.round_details = dict(zip(frames, results))
+        for uid, result in self.round_details.items():
+            score = result["score"]
+            self.round_scores[uid] = score if score is not None else 0.0
+            if score is not None:
+                self.accumulated_scores[uid] = round(self.accumulated_scores.get(uid, 0.0) + score, 1)
 
-        self.round_scores = {}
-        for uid, score in zip(uids, scores):
-            self.round_scores[uid] = score
-            self.accumulated_scores[uid] = round(self.accumulated_scores.get(uid, 0.0) + score, 1)
-
-        await asyncio.sleep(1)
+        self.round_phase = self.RoundPhase.RESULT
         await ws_module.broadcast("ROUND_RESULT", {
             "currentRound": self.current_round,
-            "roundScores": self.round_scores
+            "roundScores": self.round_scores,
+            "roundDetails": self.round_details
         })
 
     async def finish_game(self):
@@ -393,12 +434,15 @@ class GameManager:
         self.round_phase = self.RoundPhase.WAITING
         self.current_round = 0
         self.round_scores.clear()
+        self.round_details.clear()
+        self.topic_frame_image = None
 
         for uid in self.accumulated_scores:
             self.accumulated_scores[uid] = 0.0
         for p in self.players.values():
             p.round_ack = False
             p.last_frame = ""
+            p.last_frame_received_at = 0.0
 
         if self.players:
             await ws_module.broadcast("ROOM_USERS_UPDATE", {

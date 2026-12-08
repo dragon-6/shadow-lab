@@ -79,11 +79,14 @@ class MessageRouter:
         await game_manager.start_game(player)
 
     async def _on_send_frame(self, player: Player, payload: dict):
-        image_base64 = payload.get("imageBase64", "")
-        if image_base64:
-            await game_manager.process_player_frame(player, image_base64)
+        current_round = payload.get("currentRound")
+        image_base64 = payload.get("imageBase64")
+        if type(current_round) is int and isinstance(image_base64, str):
+            await game_manager.process_player_frame(player, current_round, image_base64)
 
     async def _on_round_end_ack(self, player: Player, payload: dict):
-        await game_manager.ack_round_end(player)
+        current_round = payload.get("currentRound")
+        if type(current_round) is int:
+            await game_manager.ack_round_end(player, current_round)
 
 message_router = MessageRouter()

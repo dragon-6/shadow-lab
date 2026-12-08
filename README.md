@@ -87,14 +87,30 @@ http://localhost:3000
 2. **인게임 (Game)**
    * 라운드가 시작되면 제시어를 확인합니다 (`ROUND_START`).
    * 스트리밍 시작 신호 수신 즉시 웹캠 화면을 `10fps (320x240)`로 캡처하여 서버로 전송합니다 (`START_STREAMING` ➔ `SEND_FRAME`).
-   * 서버(OpenCV)에서 마스킹 처리된 참가자들의 실시간 실루엣 영상을 수신하여 화면에 렌더링합니다 (`BROADCAST_MASKED_STREAM`).
+   * 참가자 영상 위에 제시어의 포즈 가이드를 표시합니다 (`BROADCAST_MASKED_STREAM`).
 3. **라운드 결과 (Result)**
-   * 프레임 전송 완료 후 대기 상태를 거쳐 서버 분석 점수(0~5점)를 화면에 표시합니다 (`FRAME_RECEIVED_WAIT` ➔ `ROUND_RESULT`).
+   * 서버는 참가자별 마감 직전 0.5초 안에 수신한 최신 프레임에서 손 실루엣을 추출합니다. 점수(0~5점)와 채점에 쓴 마스크 비교 이미지 또는 채점 실패 사유가 표시됩니다 (`FRAME_RECEIVED_WAIT` ➔ `ROUND_RESULT`).
    * 연출 완료 후 서버에 동기화 신호를 전송합니다 (`ROUND_END_ACK`).
 4. **게임 종료 (Game Over)**
    * 설정된 모든 라운드가 끝나면 최종 순위 및 점수가 표시됩니다 (`GAME_OVER`).
 
 ---
+
+## 손 모양 채점 실행 및 이미지 확인
+
+```bash
+python -m pip install -r requirements.txt
+python main.py
+```
+
+`http://localhost:8000`에서 게임에 접속합니다. 저장 이미지에는 제시어 ID와 이미지 경로를 지정합니다. 아래 명령은 토끼 포즈 사진을 채점합니다.
+
+```bash
+python test_engine.py 5 rabbit.jpg
+python -m unittest test_scoring -v
+```
+
+채점 마스크는 `templates/<이름>.png`에, 투명 가이드는 `cv_module/Frame/<이름>.png`에 둡니다. 현재 파일명은 `bird`, `cat`, `cow`, `dolphin`, `rabbit`이고, 제시어 ID는 이 순서로 1부터 5입니다. 채점 마스크는 `320×240`에 흰색 실루엣과 검은색 배경으로 준비합니다. 새 제시어를 추가할 때 같은 파일명을 사용하고 `cv_module/topics.py`에 ID와 이름을 등록합니다.
 
 ## 🛡️ 안정성 및 예외 처리
 

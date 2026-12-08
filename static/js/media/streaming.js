@@ -24,6 +24,7 @@ function setStreamingIndicator(active) {
 export async function beginStreaming({ round, playTimeSeconds, targetFps, width, height }) {
   stopStreaming();
   const session = streamSession; // 이 요청의 세션 번호
+  const endAt = performance.now() + playTimeSeconds * 1000;
 
   // ★ 핵심 수정: 웹캠 보안 정책(HTTP 접속)이나 카메라 권한 문제로 카메라가 열리지 않더라도
   // 라운드 제한시간(남은 시간) 카운트다운과 진행 바는 즉시 화면에 표시되어야 함!
@@ -33,7 +34,7 @@ export async function beginStreaming({ round, playTimeSeconds, targetFps, width,
   const ready = await initWebcam();
 
   // 대기하는 사이 새 라운드/중단이 있었다면 이 요청은 버림 (타이머 중복 방지)
-  if (session !== streamSession) return;
+  if (session !== streamSession || performance.now() >= endAt) return;
   if (!ready) {
     console.warn("웹캠이 준비되지 않아 SEND_FRAME 송신 없이 타이머 및 타 유저 화면 수신만 진행합니다.");
     setText(
@@ -50,9 +51,6 @@ export async function beginStreaming({ round, playTimeSeconds, targetFps, width,
   );
 
   setStreamingIndicator(true);
-
-  // 종료 시각은 경과 시간으로 판단 (백그라운드 탭에서 setTimeout이 늦어져도 정확)
-  const endAt = performance.now() + playTimeSeconds * 1000;
 
   // 첫 프레임 즉시 전송 후 반복
   sendSingleFrame(round, width, height);

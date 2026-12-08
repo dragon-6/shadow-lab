@@ -1,10 +1,24 @@
+import asyncio
+from contextlib import asynccontextmanager
 import os
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from cv_module.engine import close_detector
+from game.scheduler import scheduler
 from network.message_router import message_router
 
-app = FastAPI(title="Shadow Lab Backend")
+
+@asynccontextmanager
+async def lifespan(app):
+    try:
+        yield
+    finally:
+        scheduler.cancel_all()
+        await asyncio.to_thread(close_detector)
+
+
+app = FastAPI(title="Shadow Lab Backend", lifespan=lifespan)
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 
 
