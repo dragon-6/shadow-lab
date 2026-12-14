@@ -103,10 +103,10 @@ export function requestSetNickname(rawNickname) {
     return false;
   }
 
-  // 4. 특수문자 제한 체크 (한글, 영문, 숫자, _, - 만 허용)
-  if (!/^[가-힣a-zA-Z0-9_-]+$/.test(value)) {
+  // 4. 특수문자 제한 체크 (한글(초성, 모음 포함), 영문, 숫자, _, - 만 허용)
+  if (!/^[ㄱ-ㅎㅏ-ㅣ가-힣a-zA-Z0-9_-]+$/.test(value)) {
     if (nickInput) nickInput.dataset.invalid = "true";
-    showImpactToast("닉네임에는 특수문자나 초성/모음 단독 문자를 사용할 수 없습니다!", "error");
+    showImpactToast("닉네임에는 특수문자를 사용할 수 없습니다!", "error");
     return false;
   }
 
