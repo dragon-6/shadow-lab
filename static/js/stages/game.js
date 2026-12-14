@@ -43,6 +43,7 @@ export function handleRoundStart(payload) {
   state.topic = topic ?? "";
   state.topicFrameImageBase64 = null;
   state.roundScores = {};
+  state.roundDetails = {};
   renderRoomUsers(); // 게임 시작(IN_GAME) 전환 직후 플레이어 목록에 0점부터 실시간 점수 표시
 
   console.log(
@@ -80,7 +81,7 @@ export function handleStartStreaming(payload) {
   state.gameOptions.playTimeSeconds = playTimeSeconds;
 
   showScreen("game");
-  setText("statusMessage", "실시간 그림자 마스킹 측정 중...");
+  setText("statusMessage", "시간이 끝날 때까지 손 모양을 유지하세요.");
   setTopicFrameImage(payload.topicFrameImageBase64 ?? null);
   syncMaskedTiles();
   renderRoundInfo();

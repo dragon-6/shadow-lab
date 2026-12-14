@@ -780,6 +780,25 @@
       outline: 1px solid var(--accent);
     }
 
+    #roundResultList li {
+      gap: 12px;
+    }
+
+    .score-comparison {
+      width: clamp(56px, 13vw, 100px);
+      aspect-ratio: 1;
+      border-radius: var(--radius-sm);
+      transform: scaleX(-1);
+    }
+
+    #scoreComparisonLegend {
+      font-size: 13px;
+    }
+
+    .score-target { color: #3ca0f5; }
+    .score-hand { color: #ffa53c; }
+    .score-overlap { color: #50d26b; }
+
     .ranking-left {
       display: inline-flex;
       align-items: center;
@@ -1045,6 +1064,11 @@
         </div>
         <div class="result-body">
           <ul id="roundResultList"></ul>
+          <p id="scoreComparisonLegend" hidden>
+            <span class="score-target">파랑 · 목표</span>
+            <span class="score-hand">주황 · 손</span>
+            <span class="score-overlap">초록 · 겹친 영역</span>
+          </p>
           <p id="resultStatus"></p>
         </div>
         <div></div>

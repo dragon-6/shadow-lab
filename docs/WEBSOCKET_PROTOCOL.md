@@ -1,7 +1,12 @@
 # 웹소켓 메시지 정리
 
 > **기준 일시**: 2026년 11월 25일 11시  
-> **버전**: `1.1`
+> **버전**: `1.2`
+
+### 1.2 주요 변경 사항
+
+- `SEND_FRAME`과 `ROUND_END_ACK`는 `currentRound`가 현재 라운드와 일치할 때 처리합니다.
+- 프레임 접수 마감 후 `SCORING` 단계에서 채점합니다. `ROUND_RESULT`와 `RECONNECT_SUCCESS`의 `roundDetails`에는 참가자별 채점 상태와 비교 이미지가 포함됩니다.
 
 ### 1.1 ver 주요 변경 사항
 1. `START_STREAMING`에 `topicFrameImageBase64` 항목이 추가됩니다.<br>
@@ -179,7 +184,12 @@
     "users": [
       { "uuid": "u-a1b2c3d4", "nickname": "그림자마스터", "isHost": true, "isConnected": true, "webcamReady": true }
     ],
-    "roundScores": { "u-a1b2c3d4": 4.5 },
+    "targetFps": 10,
+    "width": 320,
+    "height": 240,
+    "topicFrameImageBase64": "data:image/png;base64,iVBORw0KGgoAAAANSUh...",
+    "roundScores": {},
+    "roundDetails": {},
     "accumulatedScores": { "u-a1b2c3d4": 4.5 }
   }
 }
@@ -256,8 +266,9 @@
   "type": "BROADCAST_MASKED_STREAM",
   "senderUuid": "SERVER",
   "payload": {
+    "currentRound": 1,
     "targetUuid": "u-a1b2c3d4",
-    "maskedImageBase64": "data:image/png;base64,iVBORw0KGgoAAAANSUh..."
+    "maskedImageBase64": "data:image/jpeg;base64,/9j/4AAQSkZJRg..."
   }
 }
 ```
@@ -268,6 +279,7 @@
   "type": "FRAME_RECEIVED_WAIT",
   "senderUuid": "SERVER",
   "payload": {
+    "currentRound": 1,
     "message": "영상 분석 진행 중입니다."
   }
 }
@@ -282,11 +294,27 @@
     "currentRound": 1,
     "roundScores": {
       "u-a1b2c3d4": 4.5,
-      "u-e5f6g7h8": 3.0
+      "u-e5f6g7h8": 0.0
+    },
+    "roundDetails": {
+      "u-a1b2c3d4": {
+        "status": "ok",
+        "score": 4.5,
+        "iou": 0.615,
+        "comparisonImageBase64": "data:image/png;base64,iVBORw0KGgoAAAANSUh..."
+      },
+      "u-e5f6g7h8": {
+        "status": "no_hand",
+        "score": null,
+        "iou": null,
+        "comparisonImageBase64": null
+      }
     }
   }
 }
 ```
+
+`roundDetails`의 `status`는 `ok`, `no_frame`, `no_hand`, `invalid_image`, `invalid_mask`, `invalid_topic`, `timeout`, `processing_error` 중 하나입니다. 채점 실패 시 `score`는 `null`이고 숫자 점수 목록에는 호환을 위해 `0.0`을 넣습니다. `iou`와 `comparisonImageBase64`는 세부 결과가 없을 때 생략되거나 `null`입니다.
 
 #### `GAME_OVER`
 ```json

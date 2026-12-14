@@ -11,6 +11,7 @@ class Player:
         
         # 프레임 처리용
         self.last_frame = ""
+        self.last_frame_received_at = 0.0
         self.is_processing = False
 
     def to_dict(self) -> dict:
