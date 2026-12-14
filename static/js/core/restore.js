@@ -7,7 +7,7 @@ import { DEFAULT_WIDTH, DEFAULT_HEIGHT } from "../media/webcam.js?v=8";
 import { beginStreaming, stopStreaming, startCountdownUI, DEFAULT_FPS } from "../media/streaming.js?v=8";
 import { syncMaskedTiles, setTopicFrameImage } from "../media/masked.js?v=8";
 import { renderRoundInfo, PREPARE_COUNTDOWN_SEC } from "../stages/game.js?v=8";
-import { showRoundResult, cancelRoundEndAck } from "../stages/result.js?v=8";
+import { showRoundResult, handleFrameReceivedWait, cancelRoundEndAck } from "../stages/result.js?v=8";
 import { restoreGameOver } from "../stages/gameover.js?v=8";
 import { renderRoomUsers } from "../stages/lobby.js?v=8";
 
@@ -37,7 +37,8 @@ function normalizeGameState(rawState, currentRound) {
 // 백엔드가 roundPhase를 보내지 않는 경우 remainingSeconds 유무로 단계 자동 추론
 function normalizeRoundPhase(rawPhase, rawGameState, remain) {
   const p = String(rawPhase || rawGameState || "").toUpperCase();
-  if (p === "RESULT" || p === "ROUND_RESULT" || p === "SCORING") return "RESULT";
+  if (p === "RESULT" || p === "ROUND_RESULT") return "RESULT";
+  if (p === "SCORING") return "SCORING";
   if (p === "TOPIC_SHOW" || p === "PREPARE" || p === "READY" || p === "ROUND_START") return "TOPIC_SHOW";
   if (p === "STREAMING" || p === "PLAYING" || p === "RECORDING") return "STREAMING";
   // roundPhase가 명시되지 않았을 때 남은 시간(remainingSeconds)이 있으면 스트리밍 단계로 복구
@@ -72,6 +73,7 @@ export function restoreFromReconnect(payload) {
   state.roundScores = payload.roundScores && typeof payload.roundScores === "object"
     ? { ...payload.roundScores }
     : {};
+  state.roundDetails = payload.roundDetails ?? {};
 
   state.gameState = normalizeGameState(rawGameState, state.currentRound);
   state.roundPhase = normalizeRoundPhase(rawRoundPhase, rawGameState, remain);
@@ -112,6 +114,11 @@ export function restoreFromReconnect(payload) {
   showScreen("game");
   setText("statusMessage", "");
 
+  if (state.roundPhase === "SCORING") {
+    handleFrameReceivedWait({});
+    return;
+  }
+
   // 주제 확인 단계(TOPIC_SHOW) 복구
   if (state.roundPhase === "TOPIC_SHOW") {
     setText("statusMessage", "제시어를 확인하고 그림자 포즈를 준비하세요!");
@@ -122,7 +129,7 @@ export function restoreFromReconnect(payload) {
 
   // 구현 단계(STREAMING): 남은 시간만큼 카운트다운 표시 및 영상 송신 재개
   if (state.roundPhase === "STREAMING" && remain > 0) {
-    setText("statusMessage", "실시간 그림자 마스킹 측정 중...");
+    setText("statusMessage", "시간이 끝날 때까지 손 모양을 유지하세요.");
     beginStreaming({
       round: state.currentRound || 1,
       playTimeSeconds: remain,
