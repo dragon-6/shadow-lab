@@ -24,7 +24,8 @@ export function setTopicFrameImage(topicFrameImageBase64) {
 
 // [서버 ➔ 전체] 마스킹된 프레임 수신: targetUuid 유저의 타일 이미지를 교체
 export function handleMaskedStream(payload) {
-  if (!payload) return;
+  if (!payload || state.roundPhase !== "STREAMING") return;
+  if (Number.isInteger(payload.currentRound) && payload.currentRound !== state.currentRound) return;
   const { targetUuid, maskedImageBase64 } = payload;
   if (!targetUuid || typeof maskedImageBase64 !== "string") return;
   const normalized = normalizeImageDataUrl(maskedImageBase64);

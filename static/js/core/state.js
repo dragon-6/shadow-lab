@@ -37,13 +37,14 @@ export const state = {
 
   // 인게임 상태 (RECONNECT_SUCCESS의 gameState / roundPhase 규격과 동일)
   gameState: "IN_LOBBY", // IN_LOBBY | IN_GAME | GAME_OVER
-  roundPhase: "WAITING", // WAITING | TOPIC_SHOW | STREAMING | RESULT
+  roundPhase: "WAITING", // WAITING | TOPIC_SHOW | STREAMING | SCORING | RESULT
   currentRound: 0,
   topic: "",
   topicFrameImageBase64: null, // START_STREAMING으로 수신한 제시어 가이드 프레임 이미지
 
   // 점수
   roundScores: {},    // 이번 라운드 점수 { uuid: 점수 }
+  roundDetails: {},   // 채점 상태와 마스크 비교 이미지
   totalScores: {},    // 누적 점수 { uuid: 점수 }
   lastScoredRound: 0, // 누적에 반영한 마지막 라운드 (중복 합산 방지)
   rankings: [],       // 최종 순위 [{ rank, uuid, nickname, score }]
@@ -92,6 +93,7 @@ export function resetGameForReplay() {
   state.topic = "";
   state.topicFrameImageBase64 = null;
   state.roundScores = {};
+  state.roundDetails = {};
   state.totalScores = {};
   state.lastScoredRound = 0;
   state.rankings = [];
@@ -112,6 +114,7 @@ export function clearMyAuthInfo(preserveNickname = true) {
   state.topic = "";
   state.topicFrameImageBase64 = null;
   state.roundScores = {};
+  state.roundDetails = {};
   state.totalScores = {};
   state.lastScoredRound = 0;
   state.rankings = [];

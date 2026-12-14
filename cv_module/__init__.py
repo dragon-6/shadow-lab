@@ -1,18 +1,12 @@
 import os
-import random
 import base64
 import cv2
 import numpy as np
+from cv_module import topics
 
 class CVModule:
 
-    TOPIC_FILE_MAP = {
-        1: "bird",
-        2: "cat",
-        3: "cow",
-        4: "dolphin",
-        5: "rabbit",
-    }
+    TOPIC_FILE_MAP = topics.TOPIC_FILE_MAP
     @classmethod
     def process_mask(cls, base64_str: str) -> str:
         # 실구현: 입력 이미지를 실시간 이진화(마스킹)하여 Base64로 반환
@@ -31,18 +25,20 @@ class CVModule:
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         frame_dir = os.path.join(base_dir, "cv_module", "Frame")
 
-        file_stem = cls.TOPIC_FILE_MAP.get(topic_id, "bird")
-        file_path = os.path.join(frame_dir, f"{file_stem}.png")
+        file_stem = cls.TOPIC_FILE_MAP.get(topic_id)
 
         # 알파 채널(투명 배경)을 보존하기 위해 IMREAD_UNCHANGED 사용
-        img = cv2.imread(file_path, cv2.IMREAD_UNCHANGED)
+        img = None
+        if file_stem:
+            file_path = os.path.join(frame_dir, f"{file_stem}.png")
+            if os.path.isfile(file_path):
+                img = cv2.imread(file_path, cv2.IMREAD_UNCHANGED)
 
         if img is not None:
             if (img.shape[1], img.shape[0]) != (width, height):
                 img = cv2.resize(img, (width, height), interpolation=cv2.INTER_AREA)
         else:
             # 파일을 찾지 못한 경우 투명 더미로 폴백 (서버 에러 방지)
-            print(f"[CV Warning] Frame image not found: {file_path}")
             img = np.zeros((height, width, 4), dtype=np.uint8)
 
         _, buffer = cv2.imencode(".png", img)
@@ -53,13 +49,21 @@ class CVModule:
     def calculate_score(cls, base64_str: str, topic_id: int) -> float:
         from cv_module.engine import score_frame
         result = score_frame(base64_str, topic_id)
-        if result["score"] is None:
-            return 0.0
-        return result["score"]
+        return result["score"] if result["score"] is not None else 0.0
+
+    @classmethod
+    def evaluate_frame(cls, base64_str: str, topic_id: int) -> dict:
+        from cv_module.engine import score_frame
+
+        result = score_frame(base64_str, topic_id, include_comparison=True)
+        return {
+            "status": result["status"],
+            "score": result["score"],
+            "iou": result["iou"],
+            "comparisonImageBase64": result.get("comparisonImageBase64"),
+        }
     
     @classmethod
     def get_topics(cls) -> dict:
         """주제 리스트와 ID 반환"""
-        topics = { "새" : 1, "고양이" : 2, "소" : 3,
-                    "돌고래" : 4, "토끼" : 5}
-        return topics
+        return topics.get_topics()
