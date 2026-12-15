@@ -225,6 +225,16 @@ class GameManager:
         })
         await ws_module.send(player.uuid, "CHECK_WEBCAM_REQ", {})
 
+    async def send_chat(self, player: Player, text: str):
+        text = text.strip()[:200]
+        if not text or not player.nickname:
+            return
+        await ws_module.broadcast("CHAT_MESSAGE", {
+            "uuid": player.uuid,
+            "nickname": player.nickname,
+            "text": text,
+        })
+
     async def set_webcam_ready(self, player: Player, webcam_ready: bool):
         player.webcam_ready = webcam_ready
         await ws_module.broadcast("ROOM_USERS_UPDATE", {
