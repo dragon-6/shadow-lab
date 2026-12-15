@@ -276,6 +276,7 @@ class GameManager:
         self.game_state = self.GameState.IN_GAME
         self.current_round = 0
         self.round_scores = {}
+        self.topic_queue.clear()
         for uid in self.accumulated_scores:
             self.accumulated_scores[uid] = 0.0
 
