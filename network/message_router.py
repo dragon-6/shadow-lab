@@ -20,6 +20,7 @@ class MessageRouter:
             "GAME_START_REQ": self._on_game_start_req,
             "SEND_FRAME": self._on_send_frame,
             "ROUND_END_ACK": self._on_round_end_ack,
+            "CHAT": self._on_chat,
         }
 
     async def route(self, data: dict, websocket: WebSocket):
@@ -88,5 +89,10 @@ class MessageRouter:
         current_round = payload.get("currentRound")
         if type(current_round) is int:
             await game_manager.ack_round_end(player, current_round)
+
+    async def _on_chat(self, player: Player, payload: dict):
+        text = payload.get("text")
+        if isinstance(text, str):
+            await game_manager.send_chat(player, text)
 
 message_router = MessageRouter()
