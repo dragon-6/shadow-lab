@@ -6,6 +6,7 @@
 // 1순위: sessionStorage (탭마다 분리되어 한 브라우저 멀티 탭 테스트 지원)
 // 2순위: 탭이 닫히거나 새로고침될 때 localStorage에 단기(15초) 백업하여 탭을 닫았다 다시 열어도 재접속 지원
 const UUID_KEY = "myUuid";
+const ROOM_CODE_KEY = "roomCode";
 const NICK_KEY = "myNickname";
 const CLOSED_SESSION_KEY = "shadowLab_closedSession";
 const CLOSED_SESSION_TTL_MS = 15000; // 서버 재접속 유예시간(10초)을 커버하는 15초
@@ -25,6 +26,7 @@ const localStore = {
 
 export const state = {
   myUuid: null,
+  roomCode: sessionStore.getItem(ROOM_CODE_KEY) || null,
   isHost: false,
   nickname: sessionStore.getItem(NICK_KEY) || null,
   webcamReady: false,          // 내 웹캠 준비 완료 여부
@@ -51,9 +53,13 @@ export const state = {
 };
 
 // CONNECTED / RECONNECT_SUCCESS 수신 시 내 정보 및 UUID 저장
-export function setMyAuthInfo(uuid, isHost) {
+export function setMyAuthInfo(uuid, isHost, roomCode = null) {
   state.myUuid = uuid;
   state.isHost = isHost;
+  if (typeof roomCode === "string" && roomCode) {
+    state.roomCode = roomCode;
+    sessionStore.setItem(ROOM_CODE_KEY, roomCode);
+  }
   if (uuid) {
     sessionStore.setItem(UUID_KEY, uuid);
     localStore.removeItem(CLOSED_SESSION_KEY);

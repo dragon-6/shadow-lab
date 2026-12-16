@@ -1,10 +1,10 @@
 // ============================================================
 // lobby.js - 대기실 로직 (닉네임/옵션 조건 검증, 미적용 강조, 임팩트 알림창)
 // ============================================================
-import { state, setMyAuthInfo, setMyNickname } from "../core/state.js?v=8";
-import { sendMessage } from "../core/socket.js?v=8";
-import { syncMaskedTiles } from "../media/masked.js?v=8";
-import { formatScore } from "./screens.js?v=8";
+import { state, setMyAuthInfo, setMyNickname } from "../core/state.js?v=9";
+import { sendMessage } from "../core/socket.js?v=9";
+import { syncMaskedTiles } from "../media/masked.js?v=9";
+import { formatScore } from "./screens.js?v=9";
 
 const START_LOCK_MS = 2000;
 const MIN_NICK_LEN = 2;
@@ -16,6 +16,84 @@ let hintTimer = null;
 let pendingNickToast = false;
 let pendingOptionToast = false;
 let hasReceivedInitialOptions = false;
+
+export function setRoomEntryState(inRoom, roomCode = state.roomCode) {
+  const entry = document.getElementById("roomEntry");
+  const controls = document.getElementById("lobbyControls");
+  const roomInfo = document.getElementById("roomInfo");
+  const codeEl = document.getElementById("currentRoomCode");
+  if (entry) entry.hidden = inRoom;
+  if (controls) controls.hidden = !inRoom;
+  if (roomInfo) roomInfo.hidden = !inRoom;
+  if (codeEl) codeEl.textContent = roomCode || "";
+  const codeInput = document.getElementById("roomCodeInput");
+  if (!inRoom && codeInput && roomCode) codeInput.value = roomCode;
+}
+
+export function showRoomEntryMessage(message, type = "info") {
+  const hint = document.getElementById("roomEntryHint");
+  if (hint) hint.textContent = message;
+  if (type === "error") {
+    const createButton = document.getElementById("createRoomBtn");
+    const joinButton = document.getElementById("joinRoomBtn");
+    if (createButton) createButton.disabled = false;
+    if (joinButton) joinButton.disabled = false;
+    showImpactToast(message, "error");
+  }
+}
+
+export function initRoomEntry() {
+  const codeInput = document.getElementById("roomCodeInput");
+  const createButton = document.getElementById("createRoomBtn");
+  const joinButton = document.getElementById("joinRoomBtn");
+  const copyButton = document.getElementById("copyRoomCodeBtn");
+
+  const sendRoomRequest = (type, payload = {}) => {
+    if (state.myUuid) {
+      showRoomEntryMessage("이미 방에 참가 중입니다.", "error");
+      return;
+    }
+    if (!sendMessage(type, payload, null)) {
+      showRoomEntryMessage("서버 연결을 확인한 뒤 다시 시도해주세요.", "error");
+      return;
+    }
+    showRoomEntryMessage("방에 연결하는 중입니다...");
+  };
+
+  createButton?.addEventListener("click", () => {
+    sendRoomRequest("CREATE_ROOM_REQ");
+  });
+
+  codeInput?.addEventListener("input", () => {
+    codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+  });
+
+  const joinRoom = () => {
+    const roomCode = codeInput?.value.trim().toUpperCase() || "";
+    if (!/^[A-Z0-9]{6}$/.test(roomCode)) {
+      showRoomEntryMessage("초대 코드는 영문 대문자와 숫자 6자리로 입력해주세요.", "error");
+      return;
+    }
+    sendRoomRequest("JOIN_ROOM_REQ", { roomCode });
+  };
+  joinButton?.addEventListener("click", joinRoom);
+  codeInput?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") joinRoom();
+  });
+
+  copyButton?.addEventListener("click", async () => {
+    if (!state.roomCode) return;
+    try {
+      await navigator.clipboard.writeText(state.roomCode);
+      showImpactToast("초대 코드를 복사했습니다.", "success");
+    } catch (error) {
+      console.error("초대 코드 복사 실패:", error);
+      showImpactToast("복사할 수 없습니다. 초대 코드를 직접 복사해주세요.", "error");
+    }
+  });
+
+  setRoomEntryState(Boolean(state.myUuid), state.roomCode);
+}
 
 /**
  * 화면 상단 중앙에 강력한 임팩트 토스트 알림창을 표시

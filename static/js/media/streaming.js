@@ -1,10 +1,10 @@
 // ============================================================
 // streaming.js - 영상 송신 루프 (3-2 ① SEND_FRAME) + 카운트다운
 // ============================================================
-import { sendMessage, isSendBacklogged } from "../core/socket.js?v=8";
-import { initWebcam, captureFrameBase64 } from "./webcam.js?v=8";
-import { setText } from "../stages/screens.js?v=8";
-import { startTicker } from "../core/ticker.js?v=8";
+import { sendMessage, isSendBacklogged } from "../core/socket.js?v=9";
+import { initWebcam, captureFrameBase64 } from "./webcam.js?v=9";
+import { setText } from "../stages/screens.js?v=9";
+import { startTicker } from "../core/ticker.js?v=9";
 
 // 서버가 사양을 주지 않을 때 쓰는 기본값 (규격: 20초, 10fps)
 export const DEFAULT_PLAY_SECONDS = 20;

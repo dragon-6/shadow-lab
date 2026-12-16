@@ -1,15 +1,15 @@
 // ============================================================
 // restore.js - 재접속 성공(RECONNECT_SUCCESS) 시 진행 중이던 게임 상태/화면 복구
 // ============================================================
-import { state } from "./state.js?v=8";
-import { showScreen, setText } from "../stages/screens.js?v=8";
-import { DEFAULT_WIDTH, DEFAULT_HEIGHT } from "../media/webcam.js?v=8";
-import { beginStreaming, stopStreaming, startCountdownUI, DEFAULT_FPS } from "../media/streaming.js?v=8";
-import { syncMaskedTiles, setTopicFrameImage } from "../media/masked.js?v=8";
-import { renderRoundInfo, PREPARE_COUNTDOWN_SEC } from "../stages/game.js?v=8";
-import { showRoundResult, handleFrameReceivedWait, cancelRoundEndAck } from "../stages/result.js?v=8";
-import { restoreGameOver } from "../stages/gameover.js?v=8";
-import { renderRoomUsers } from "../stages/lobby.js?v=8";
+import { state } from "./state.js?v=9";
+import { showScreen, setText } from "../stages/screens.js?v=9";
+import { DEFAULT_WIDTH, DEFAULT_HEIGHT } from "../media/webcam.js?v=9";
+import { beginStreaming, stopStreaming, startCountdownUI, DEFAULT_FPS } from "../media/streaming.js?v=9";
+import { syncMaskedTiles, setTopicFrameImage } from "../media/masked.js?v=9";
+import { renderRoundInfo, PREPARE_COUNTDOWN_SEC } from "../stages/game.js?v=9";
+import { showRoundResult, handleFrameReceivedWait, cancelRoundEndAck } from "../stages/result.js?v=9";
+import { restoreGameOver } from "../stages/gameover.js?v=9";
+import { renderRoomUsers } from "../stages/lobby.js?v=9";
 
 // 서버에서 전달하는 게임 상태 문자열 정규화
 function normalizeGameState(rawState, currentRound) {

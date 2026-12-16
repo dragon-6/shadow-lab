@@ -7,20 +7,18 @@ import {
   setMyAuthInfo,
   clearMyAuthInfo,
   getSavedNickname,
-} from './core/state.js?v=8';
+} from './core/state.js?v=9';
 import {
   connectWebSocket,
   sendMessage,
   retryReconnectOnFail,
-  disableAutoReconnect,
   resetReconnectRetries,
-  updateConnectionBadge,
-} from './core/socket.js?v=8';
-import { restoreFromReconnect } from './core/restore.js?v=8';
-import { handleCheckWebcamReq, initWebcam } from './media/webcam.js?v=8';
-import { stopStreaming } from './media/streaming.js?v=8';
-import { handleMaskedStream, resetMaskedTiles } from './media/masked.js?v=8';
-import { showScreen } from './stages/screens.js?v=8';
+} from './core/socket.js?v=9';
+import { restoreFromReconnect } from './core/restore.js?v=9';
+import { handleCheckWebcamReq, initWebcam } from './media/webcam.js?v=9';
+import { stopStreaming } from './media/streaming.js?v=9';
+import { handleMaskedStream, resetMaskedTiles } from './media/masked.js?v=9';
+import { showScreen } from './stages/screens.js?v=9';
 import {
   requestSetNickname,
   handleRoomUsersUpdate,
@@ -32,15 +30,18 @@ import {
   updateHostControls,
   showHintNotice,
   syncOptionDirtyState,
-} from './stages/lobby.js?v=8';
-import { handleRoundStart, handleStartStreaming } from './stages/game.js?v=8';
+  initRoomEntry,
+  setRoomEntryState,
+  showRoomEntryMessage,
+} from './stages/lobby.js?v=9';
+import { handleRoundStart, handleStartStreaming } from './stages/game.js?v=9';
 import {
   handleFrameReceivedWait,
   handleRoundResult,
   cancelRoundEndAck,
-} from './stages/result.js?v=8';
-import { handleGameOver, playAgain } from './stages/gameover.js?v=8';
-import { handleChatMessage, initChat } from './stages/chat.js?v=8';
+} from './stages/result.js?v=9';
+import { handleGameOver, playAgain } from './stages/gameover.js?v=9';
+import { handleChatMessage, initChat } from './stages/chat.js?v=9';
 
 let rejoinPending = false;
 let lastDeniedLogAt = 0;
@@ -52,7 +53,8 @@ function startSession(payload) {
   const isHost =
     typeof payload.isHost === 'boolean' ? payload.isHost : state.isHost;
 
-  setMyAuthInfo(uuid, isHost);
+  setMyAuthInfo(uuid, isHost, payload.roomCode);
+  setRoomEntryState(Boolean(uuid), payload.roomCode || state.roomCode);
   console.log(`UUID: ${state.myUuid}, 방장 여부: ${state.isHost}`);
   updateHostControls();
 }
@@ -152,7 +154,9 @@ function handleServerMessage(data) {
           rejoinPending = true;
 
           const prevNick = getSavedNickname();
+          const prevRoomCode = state.roomCode;
           clearMyAuthInfo(true);
+          setRoomEntryState(false, prevRoomCode);
 
           stopStreaming();
           cancelRoundEndAck();
@@ -165,25 +169,30 @@ function handleServerMessage(data) {
           renderGameOptions();
           updateHostControls();
 
-          sendMessage('JOIN_REQ', {}, null);
+          if (prevRoomCode) {
+            sendMessage('JOIN_ROOM_REQ', { roomCode: prevRoomCode }, null);
+          }
           break;
         }
 
         case 'ROOM_FULL':
-        case 'GAME_IN_PROGRESS': {
+        case 'GAME_IN_PROGRESS':
+        case 'ROOM_NOT_FOUND':
+        case 'INVALID_ROOM_CODE': {
           const defaultMsg =
             errorCode === 'ROOM_FULL'
               ? '방 정원(4명)이 초과되어 입장할 수 없습니다.'
-              : '이미 게임이 진행 중이어서 입장할 수 없습니다.';
+              : errorCode === 'GAME_IN_PROGRESS'
+                ? '이미 게임이 진행 중이어서 입장할 수 없습니다.'
+                : errorCode === 'ROOM_NOT_FOUND'
+                  ? '존재하지 않는 방 코드입니다. 코드를 다시 확인해주세요.'
+                  : errorCode === 'INVALID_ROOM_CODE'
+                    ? '초대 코드는 영문 대문자와 숫자 6자리여야 합니다.'
+                    : '';
           const displayMsg = serverMsg || defaultMsg;
 
           rejoinPending = false;
-          const badgeText =
-            errorCode === 'ROOM_FULL' ? '방 정원 초과' : '게임 진행 중';
-
-          disableAutoReconnect(badgeText);
-          updateConnectionBadge(badgeText, 'offline');
-          showHintNotice(displayMsg, 0, 'error');
+          showRoomEntryMessage(displayMsg, 'error');
           break;
         }
 
@@ -291,5 +300,6 @@ document.addEventListener('DOMContentLoaded', () => {
   // [게임 종료 화면]
   document.getElementById('playAgainBtn')?.addEventListener('click', playAgain);
 
+  initRoomEntry();
   updateHostControls();
 });

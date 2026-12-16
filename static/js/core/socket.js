@@ -2,7 +2,7 @@
 // socket.js - 웹소켓 코어 (연결 / 메시지 전송 / 자동 재접속)
 // 백엔드가 WebSocketDisconnect 이벤트로 연결 상태를 감지하므로 별도 PING/PONG 하트비트는 사용하지 않음
 // ============================================================
-import { state, getSavedUuid, backupSessionOnUnload } from "./state.js?v=8";
+import { state, getSavedUuid, backupSessionOnUnload } from "./state.js?v=9";
 
 // ---------- 설정 ----------
 // [1. 기본 주소 동적 생성]
@@ -152,8 +152,8 @@ export function connectWebSocket(onMessage) {
 
   // 연결 직후 분기 (규격 5장 재접속):
   //   저장된 UUID 있음 -> RECONNECT_REQ (senderUuid, prevUuid 모두 기존 UUID)
-  //   저장된 UUID 없음 -> JOIN_REQ (senderUuid는 null)
-  // 서버 응답: RECONNECT_SUCCESS(복구) / ERROR(EXPIRED_SESSION 등 -> 신규 입장) -> main.js에서 처리
+  //   저장된 UUID 없음 -> 대기실에서 사용자가 방 만들기/참가를 선택
+  // 서버 응답: RECONNECT_SUCCESS(복구) / ERROR(EXPIRED_SESSION 등) -> main.js에서 처리
   socket.onopen = () => {
     console.log("웹소켓 연결 성공:", WS_URL);
     updateConnectionBadge("연구소 서버 연결됨", "online");
@@ -167,8 +167,6 @@ export function connectWebSocket(onMessage) {
       reconnectReqTimer = setTimeout(() => {
         sendReconnectRequest(savedUuid);
       }, INITIAL_RECONNECT_WAIT_MS);
-    } else {
-      sendMessage("JOIN_REQ", {}, null); // 최초 입장은 senderUuid가 반드시 null
     }
   };
 

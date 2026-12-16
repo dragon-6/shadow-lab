@@ -1,5 +1,5 @@
-import { state } from '../core/state.js?v=8';
-import { sendMessage } from '../core/socket.js?v=8';
+import { state } from '../core/state.js?v=9';
+import { sendMessage } from '../core/socket.js?v=9';
 
 const MAX_MESSAGES = 100;
 
