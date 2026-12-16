@@ -4,7 +4,7 @@ import math
 import random
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 from enum import Enum
 
 from game import Player 
@@ -31,6 +31,8 @@ class GameManager:
     class Error(Enum):
         ROOM_FULL = "방 정원이 가득 찼습니다."
         GAME_IN_PROGRESS = "이미 게임이 진행 중입니다."
+        ROOM_NOT_FOUND = "존재하지 않는 방 코드입니다."
+        INVALID_ROOM_CODE = "방 코드는 영문 대문자와 숫자 6자리여야 합니다."
         PREV_UUID_IS_NONE = "이전 세션 정보가 없습니다."
         EXPIRED_SESSION = "만료되었거나 존재하지 않는 세션입니다."
         NOT_READY = "모든 플레이어가 준비되지 않았거나 인원이 부족합니다."
@@ -51,7 +53,15 @@ class GameManager:
     SCORE_TIMEOUT_SECONDS = 5
     MAX_FRAME_LENGTH = 512 * 1024
 
-    def __init__(self):
+    def __init__(
+        self,
+        room_id: str,
+        on_empty: Optional[Callable[["GameManager"], None]] = None,
+        on_player_removed: Optional[Callable[[str], None]] = None,
+    ):
+        self.room_id = room_id
+        self.on_empty = on_empty
+        self.on_player_removed = on_player_removed
         self.players: Dict[str, Player] = {}
         self.round_scores: Dict[str, float] = {}
         self.round_details: Dict[str, dict] = {}
@@ -76,6 +86,13 @@ class GameManager:
         self.width = 320
         self.height = 240
 
+    def _task_key(self, key: str) -> str:
+        return f"room:{self.room_id}:{key}"
+
+    def _notify_if_empty(self):
+        if not self.players and self.on_empty:
+            self.on_empty(self)
+
     def get_users_list(self) -> List[dict]:
         return [p.to_dict() for p in self.players.values()]
 
@@ -85,9 +102,12 @@ class GameManager:
             connected[0].is_host = True
 
     def _remove_player(self, uuid_str: str):
-        scheduler.cancel(f"disconnect:{uuid_str}")
+        scheduler.cancel(self._task_key(f"disconnect:{uuid_str}"))
         self.players.pop(uuid_str, None)
         self.accumulated_scores.pop(uuid_str, None)
+        if self.on_player_removed:
+            self.on_player_removed(uuid_str)
+        self._notify_if_empty()
 
     def _pick_next_topic(self):
         if not self.topic_queue: # 큐 리셋
@@ -101,7 +121,7 @@ class GameManager:
         return self.topic_queue.pop(0)
 
     def _reset_room(self):
-        scheduler.cancel_all()
+        scheduler.cancel_prefix(self._task_key(""))
         self.players.clear()
         self.accumulated_scores.clear()
         self.round_scores.clear()
@@ -110,6 +130,7 @@ class GameManager:
         self.game_state = self.GameState.IN_LOBBY
         self.round_phase = self.RoundPhase.WAITING
         self.current_round = 0
+        self._notify_if_empty()
 
     # --- 세션 입장 / 재접속 / 퇴장 ---
     async def register_new_player(self, websocket: Any):
@@ -123,19 +144,20 @@ class GameManager:
             await ws_module.send_error(websocket, self.Error.GAME_IN_PROGRESS)
             return
 
-        scheduler.cancel("empty_room")
+        scheduler.cancel(self._task_key("empty_room"))
 
-        new_uuid = f"u-{str(uuid.uuid4())[:8]}"
+        new_uuid = f"u-{uuid.uuid4().hex}"
         is_host = len(self.players) == 0
         player = Player(new_uuid, is_host)
 
         self.players[new_uuid] = player
         self.accumulated_scores[new_uuid] = 0.0
-        ws_module.register(new_uuid, websocket)
+        ws_module.register(new_uuid, websocket, self.room_id)
 
         await ws_module.send(new_uuid, "CONNECTED", {
             "myUuid": new_uuid,
             "isHost": is_host,
+            "roomCode": self.room_id,
         })
         await ws_module.send(new_uuid, "GAME_OPTIONS_UPDATED", {
             "totalRounds": self.total_rounds,
@@ -150,12 +172,12 @@ class GameManager:
             await ws_module.send_error(websocket, self.Error.EXPIRED_SESSION)
             return
 
-        scheduler.cancel(f"disconnect:{prev_uuid}")
-        scheduler.cancel("empty_room")
+        scheduler.cancel(self._task_key(f"disconnect:{prev_uuid}"))
+        scheduler.cancel(self._task_key("empty_room"))
 
         player = self.players[prev_uuid]
         player.is_connected = True
-        ws_module.register(player.uuid, websocket)
+        ws_module.register(player.uuid, websocket, self.room_id)
 
         remaining = 0
         if self.round_phase == self.RoundPhase.STREAMING:
@@ -164,6 +186,7 @@ class GameManager:
         await ws_module.send(player.uuid, "RECONNECT_SUCCESS", {
             "myUuid": player.uuid,
             "isHost": player.is_host,
+            "roomCode": self.room_id,
             "gameState": self.game_state.name,
             "currentRound": self.current_round,
             "totalRounds": self.total_rounds,
@@ -183,7 +206,7 @@ class GameManager:
 
         await ws_module.broadcast("ROOM_USERS_UPDATE", {
             "users": self.get_users_list()
-        }, exclude_uuid=player.uuid)
+        }, exclude_uuid=player.uuid, room_id=self.room_id)
 
     async def handle_disconnect_by_ws(self, websocket: Any):
         disconnected_uuid = ws_module.get_uuid_by_ws(websocket)
@@ -199,7 +222,7 @@ class GameManager:
 
         if self.game_state == self.GameState.IN_LOBBY:
             scheduler.schedule_once(
-                f"disconnect:{player.uuid}",
+                self._task_key(f"disconnect:{player.uuid}"),
                 self.LOBBY_TIMEOUT_SECONDS,
                 self._on_lobby_disconnect_timeout,
                 player.uuid
@@ -207,12 +230,12 @@ class GameManager:
 
         await ws_module.broadcast("ROOM_USERS_UPDATE", {
             "users": self.get_users_list()
-        })
+        }, room_id=self.room_id)
         await self._check_all_round_acked()
 
         if not any(p.is_connected for p in self.players.values()):
             scheduler.schedule_once(
-                "empty_room",
+                self._task_key("empty_room"),
                 self.LOBBY_TIMEOUT_SECONDS,
                 self._on_empty_room_timeout
             )
@@ -222,7 +245,7 @@ class GameManager:
         player.nickname = nickname[:12] if nickname else "Player"
         await ws_module.broadcast("ROOM_USERS_UPDATE", {
             "users": self.get_users_list()
-        })
+        }, room_id=self.room_id)
         await ws_module.send(player.uuid, "CHECK_WEBCAM_REQ", {})
 
     async def send_chat(self, player: Player, text: str):
@@ -233,13 +256,13 @@ class GameManager:
             "uuid": player.uuid,
             "nickname": player.nickname,
             "text": text,
-        })
+        }, room_id=self.room_id)
 
     async def set_webcam_ready(self, player: Player, webcam_ready: bool):
         player.webcam_ready = webcam_ready
         await ws_module.broadcast("ROOM_USERS_UPDATE", {
             "users": self.get_users_list()
-        })
+        }, room_id=self.room_id)
 
     async def update_game_options(self, player: Player, total_rounds: Optional[int], play_time_seconds: Optional[int]):
         if not player.is_host:
@@ -270,7 +293,7 @@ class GameManager:
         await ws_module.broadcast("GAME_OPTIONS_UPDATED", {
             "totalRounds": self.total_rounds,
             "playTimeSeconds": self.play_time_seconds
-        })
+        }, room_id=self.room_id)
 
     async def start_game(self, player: Player):
         if not player.is_host or self.game_state == self.GameState.IN_GAME:
@@ -282,14 +305,14 @@ class GameManager:
             await ws_module.send_error(player.uuid,self.Error.NOT_READY)
             return
 
-        scheduler.cancel_prefix("disconnect:")
+        scheduler.cancel_prefix(self._task_key("disconnect:"))
         self.game_state = self.GameState.IN_GAME
         self.current_round = 0
         self.round_scores = {}
         for uid in self.accumulated_scores:
             self.accumulated_scores[uid] = 0.0
 
-        scheduler.run_task("round_loop", self.run_next_round())
+        scheduler.run_task(self._task_key("round_loop"), self.run_next_round())
 
     async def process_player_frame(self, player: Player, current_round: int, image_base64: str):
         received_at = time.monotonic()
@@ -316,7 +339,7 @@ class GameManager:
                     "currentRound": current_round,
                     "targetUuid": player.uuid,
                     "maskedImageBase64": masked_image
-                })
+                }, room_id=self.room_id)
         finally:
             player.is_processing = False
 
@@ -335,9 +358,9 @@ class GameManager:
         if connected and all(p.round_ack for p in connected):
             self.round_phase = self.RoundPhase.TRANSITIONING
             if self.current_round >= self.total_rounds:
-                scheduler.run_task("round_loop", self.finish_game())
+                scheduler.run_task(self._task_key("round_loop"), self.finish_game())
             else:
-                scheduler.run_task("round_loop", self.run_next_round())
+                scheduler.run_task(self._task_key("round_loop"), self.run_next_round())
 
     async def _evaluate_frame(self, frame: str, topic_id: int) -> dict:
         if not frame:
@@ -370,7 +393,7 @@ class GameManager:
             "currentRound": self.current_round,
             "totalRounds": self.total_rounds,
             "topic": self.topic.name
-        })
+        }, room_id=self.room_id)
         self.topic_frame_image = await asyncio.to_thread(
             CVModule.get_topic_frame_image,
             self.topic.value,
@@ -388,7 +411,7 @@ class GameManager:
             "width": self.width,
             "height": self.height,
             "topicFrameImageBase64": self.topic_frame_image
-        })
+        }, room_id=self.room_id)
         await asyncio.sleep(max(0.0, self.streaming_deadline - time.monotonic()))
 
         self.round_phase = self.RoundPhase.SCORING
@@ -400,7 +423,7 @@ class GameManager:
         await ws_module.broadcast("FRAME_RECEIVED_WAIT", {
             "currentRound": self.current_round,
             "message": "영상 분석 진행 중입니다."
-        })
+        }, room_id=self.room_id)
 
         results = await asyncio.gather(*(
             self._evaluate_frame(frame, self.topic.value) for frame in frames.values()
@@ -417,7 +440,7 @@ class GameManager:
             "currentRound": self.current_round,
             "roundScores": self.round_scores,
             "roundDetails": self.round_details
-        })
+        }, room_id=self.room_id)
 
     async def finish_game(self):
         sorted_scores = sorted(self.accumulated_scores.items(), key=lambda x: x[1], reverse=True)
@@ -433,7 +456,7 @@ class GameManager:
         await ws_module.broadcast("GAME_OVER", {
             "finalScores": self.accumulated_scores,
             "rankings": rankings
-        })
+        }, room_id=self.room_id)
 
         offline_uids = [uid for uid, p in self.players.items() if not p.is_connected]
         for uid in offline_uids:
@@ -457,7 +480,7 @@ class GameManager:
         if self.players:
             await ws_module.broadcast("ROOM_USERS_UPDATE", {
                 "users": self.get_users_list()
-            })
+            }, room_id=self.room_id)
 
     # --- 스케줄러 콜백 ---
     async def _on_lobby_disconnect_timeout(self, uuid_str: str):
@@ -467,7 +490,7 @@ class GameManager:
             self.update_host()
             await ws_module.broadcast("ROOM_USERS_UPDATE", {
                 "users": self.get_users_list()
-            })
+            }, room_id=self.room_id)
 
     async def _on_empty_room_timeout(self):
         if not any(p.is_connected for p in self.players.values()):

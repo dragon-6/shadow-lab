@@ -506,6 +506,34 @@
         flex: 1;
       }
 
+      #roomCodeInput {
+        flex: 1;
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+      }
+
+      .room-code-display {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin: 0 auto;
+        padding: 10px 14px;
+        max-width: 560px;
+        width: 100%;
+        border: 1px solid var(--border-hi);
+        border-radius: var(--radius-sm);
+        background: rgba(139, 92, 246, 0.12);
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      #currentRoomCode {
+        color: var(--text);
+        font-weight: 900;
+        letter-spacing: 0.14em;
+      }
+
       .opt-grid {
         display: grid;
         grid-template-columns: 1fr 1fr auto;
@@ -1210,7 +1238,34 @@
             <h2 class="stage-title">LOBBY</h2>
           </div>
 
-          <div class="control-stack">
+          <div id="roomInfo" class="room-code-display" hidden>
+            <span>초대 코드 <strong id="currentRoomCode"></strong></span>
+            <button id="copyRoomCodeBtn" type="button">복사</button>
+          </div>
+
+          <div id="roomEntry" class="control-stack">
+            <div class="glass-box">
+              <span class="box-title">ROOM ACCESS</span>
+              <p>새 방을 만들거나 친구에게 받은 초대 코드로 참가하세요.</p>
+              <button id="createRoomBtn" class="btn-cta" type="button">
+                방 만들기
+              </button>
+              <div class="input-row">
+                <input
+                  id="roomCodeInput"
+                  type="text"
+                  maxlength="6"
+                  autocomplete="off"
+                  placeholder="초대 코드 6자리"
+                  aria-label="초대 코드"
+                />
+                <button id="joinRoomBtn" type="button">참가</button>
+              </div>
+              <p id="roomEntryHint" aria-live="polite"></p>
+            </div>
+          </div>
+
+          <div id="lobbyControls" class="control-stack" hidden>
             <div class="glass-box">
               <span class="box-title">NICKNAME (2~12자)</span>
               <div class="input-row">
@@ -1299,6 +1354,6 @@
       </main>
     </div>
 
-    <script type="module" src="./js/main.js?v=8"></script>
+    <script type="module" src="./js/main.js?v=9"></script>
   </body>
 </html>

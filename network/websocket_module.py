@@ -5,13 +5,16 @@ from enum import Enum
 class WebSocketModule:
     def __init__(self):
         self.active_connections: Dict[str, WebSocket] = {}
+        self.connection_rooms: Dict[str, str] = {}
 
     ## uuid : websocket 매핑
-    def register(self, uuid_str: str, websocket: WebSocket):
+    def register(self, uuid_str: str, websocket: WebSocket, room_id: str):
         self.active_connections[uuid_str] = websocket
+        self.connection_rooms[uuid_str] = room_id
 
     def unregister(self, uuid_str: str):
         self.active_connections.pop(uuid_str, None)
+        self.connection_rooms.pop(uuid_str, None)
 
     def get_uuid_by_ws(self, websocket: WebSocket) -> Optional[str]:
         """웹소켓 객체로 매핑된 플레이어 UUID 역조회"""
@@ -50,11 +53,14 @@ class WebSocketModule:
         msg_type: str,
         payload: dict,
         exclude_uuid: Optional[str] = None,
-        sender_uuid: str = "SERVER"
+        sender_uuid: str = "SERVER",
+        room_id: Optional[str] = None
     ):
         message = self._create_message(msg_type, payload, sender_uuid)
         for uuid_str, ws in list(self.active_connections.items()):
             if exclude_uuid and uuid_str == exclude_uuid:
+                continue
+            if room_id is not None and self.connection_rooms.get(uuid_str) != room_id:
                 continue
             try:
                 await ws.send_json(message)

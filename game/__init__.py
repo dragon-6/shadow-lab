@@ -1,6 +1,5 @@
 from .player import Player
 from .game_manager import GameManager
+from .room_manager import RoomManager, room_manager
 
-game_manager = GameManager()
-
-__all__ = ["Player", "game_manager"]
+__all__ = ["Player", "GameManager", "RoomManager", "room_manager"]

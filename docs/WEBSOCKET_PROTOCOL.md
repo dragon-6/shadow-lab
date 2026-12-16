@@ -1,7 +1,12 @@
 # 웹소켓 메시지 정리
 
-> **기준 일시**: 2026년 11월 25일 11시  
-> **버전**: `1.2`
+> **기준 일시**: 2026년 12월 16일 10시
+> **버전**: `1.4`
+
+### 1.4 주요 변경 사항
+
+- 여러 방을 초대 코드로 만들고 참가할 수 있습니다. 새 방 생성은 `CREATE_ROOM_REQ`, 기존 방 참가 및 재접속은 각각 `JOIN_ROOM_REQ`, `RECONNECT_REQ`를 사용합니다.
+- 각 `CONNECTED`와 `RECONNECT_SUCCESS` 응답에 6자리 `roomCode`가 포함되며, 방별 게임 상태와 브로드캐스트가 분리됩니다.
 
 ### 1.2 주요 변경 사항
 
@@ -28,11 +33,13 @@
 
 ## 2. 전체 메시지 목록
 
-### Client ➔ Server (8개)
+### Client ➔ Server (10개)
 
 | 메시지 타입 (`type`) | 설명 |
 | :--- | :--- |
-| [`JOIN_REQ`](#join_req) | 처음 room 접속 시 |
+| [`JOIN_REQ`](#join_req) | 이전 클라이언트용 새 방 생성 별칭 |
+| [`CREATE_ROOM_REQ`](#create_room_req) | 새 방 생성 |
+| [`JOIN_ROOM_REQ`](#join_room_req) | 초대 코드로 방 참가 |
 | [`RECONNECT_REQ`](#reconnect_req) | 재연결 시 (만료되지 않은 UUID 보유 시) |
 | [`SET_NICKNAME`](#set_nickname) | 닉네임 설정 시 |
 | [`CHECK_WEBCAM_RES`](#check_webcam_res) | 웹캠 가동 여부 응답 |
@@ -65,11 +72,32 @@
 ### Client ➔ Server
 
 #### `JOIN_REQ`
+> 이전 클라이언트 호환용 별칭입니다. 새 클라이언트는 `CREATE_ROOM_REQ`를 사용합니다.
 ```json
 {
   "type": "JOIN_REQ",
   "senderUuid": null,
   "payload": {}
+}
+```
+
+#### `CREATE_ROOM_REQ`
+```json
+{
+  "type": "CREATE_ROOM_REQ",
+  "senderUuid": null,
+  "payload": {}
+}
+```
+
+#### `JOIN_ROOM_REQ`
+```json
+{
+  "type": "JOIN_ROOM_REQ",
+  "senderUuid": null,
+  "payload": {
+    "roomCode": "AB23CD"
+  }
 }
 ```
 
@@ -161,7 +189,8 @@
   "senderUuid": "SERVER",
   "payload": {
     "myUuid": "u-a1b2c3d4",
-    "isHost": true
+    "isHost": true,
+    "roomCode": "AB23CD"
   }
 }
 ```
@@ -174,6 +203,7 @@
   "payload": {
     "myUuid": "u-a1b2c3d4",
     "isHost": true,
+    "roomCode": "AB23CD",
     "gameState": "IN_GAME",
     "currentRound": 2,
     "totalRounds": 5,
@@ -360,6 +390,8 @@
 - `UNKNOWN_TYPE`: 정의되지 않은 메시지 `type`
 - `ROOM_FULL`: 방 정원(4명) 초과
 - `GAME_IN_PROGRESS`: 이미 게임이 진행 중일 때 입장 시도
+- `ROOM_NOT_FOUND`: 존재하지 않는 초대 코드
+- `INVALID_ROOM_CODE`: 영문 대문자와 숫자 6자리 형식이 아닌 초대 코드
 - `NOT_READY`: 인원 부족(2인 미만) 또는 미준비 유저 존재
 - `NOT_PERMISSION`: 권한 부족 (방장이 아닌 유저의 옵션 변경·게임 시작 요청)
 - `DENIED`: 비정상적인 입력값 또는 현재 게임 진행 단계에 맞지 않는 요청
